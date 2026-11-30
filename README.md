@@ -28,6 +28,20 @@ The application interface is currently in Chinese. The screenshots below show th
 
 A pending review means the available evidence is insufficient for automatic confirmation. It does not necessarily mean the text is wrong. The example above intentionally retains an uncertain word split across columns.
 
+## First launch on macOS
+
+The current macOS release is for **Apple Silicon**. It is ad-hoc signed, **not signed with an Apple Developer ID or notarized by Apple**, so macOS may block the first launch.
+
+1. Download the DMG from the [official PaperLens Releases page](https://github.com/fatelei/paperlens/releases), open it, and drag **PaperLens** to **Applications**.
+2. Open **PaperLens** from Applications. If macOS blocks it because the developer cannot be verified or Apple cannot check it for malicious software, dismiss the alert.
+3. Open **System Settings → Privacy & Security**, scroll to the security section, and click **Open Anyway** next to the PaperLens notice. This option appears after a blocked launch attempt and is available for about an hour.
+4. Authenticate if requested, then click **Open** to confirm. macOS saves this exception for the app; you can normally open it from Applications afterward.
+5. Follow PaperLens's first-run guide to download and check the local models.
+
+Only approve this exception if you trust the downloaded app and its source. **No Terminal command is required for this procedure**; you do not need to disable Gatekeeper. If macOS reports malware or that the app will damage your computer, do not bypass that warning. If it reports a damaged app, download it again from the official release and check it against `SHA256SUMS.txt`.
+
+See Apple's instructions: [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
+
 ## Getting started
 
 1. **Set up the local models.** Follow the first-run setup guide, or open **首次安装引导** (First-time setup) from the sidebar. It checks your environment, installs the models and runtimes, and verifies that the local services work.
