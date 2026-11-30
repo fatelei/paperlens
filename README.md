@@ -147,3 +147,15 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node tests/workflow-ui.
 Recognition and verification use the OpenBMB MiniCPM-OCR family. The independent verification SDK is pinned to commit `f5357c72e1605698fa857d74222c0414ca369ae3`; its source copy and license are retained in `local_jev/service/`.
 
 Wails, llama.cpp, PDF.js, fonts, and other bundled components remain subject to their respective upstream licenses. Third-party license files are retained alongside the corresponding components. Downloading and using model weights is subject to their model-card licenses.
+
+## Automated releases
+
+Publish a GitHub Release with a tag matching the application version, for example `v0.5.19`. The tag must include the release workflow. Publishing (including a prerelease) triggers [Release packages](.github/workflows/release.yml), which checks the private runtime and rendering on both platforms, builds the packages, and attaches:
+
+- `PaperLens-<version>-macOS-arm64.dmg` — drag PaperLens to Applications.
+- `PaperLens-<version>-Windows-x64-Setup.exe` — Windows installer built with NSIS.
+- `SHA256SUMS.txt` — checksums for both packages.
+
+Assets appear after both platform jobs succeed. Draft creation alone does not trigger a build. Packages retain the existing signing status: macOS is ad-hoc signed, not notarized; Windows is unsigned. Models are downloaded by the first-run guide, not bundled in the installers. This workflow requires mutable releases so assets can be attached after publication; if repository release immutability is enabled, use a build-before-publish workflow instead.
+
+For a non-public test, manually run **Release packages** with no input to produce Actions artifacts only. To also test attachment uploads, create a draft release with a new temporary tag (no existing Git tag) whose target is the exact commit being tested, then supply its tag in `draft_tag`. Manual uploads are restricted to that draft and never publish it. Re-running the same release workflow replaces its generated assets.

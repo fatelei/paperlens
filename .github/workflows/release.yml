@@ -1,0 +1,137 @@
+name: Release packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      draft_tag:
+        description: 'Optional: upload test packages to an existing draft release targeting this exact commit'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.draft_tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macOS-arm64
+          - os: windows-latest
+            platform: Windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Validate release version
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid package version'; exit 1; }
+          if [[ "$EVENT_NAME" == release && "$RELEASE_TAG" != "v$version" ]]; then
+            echo "Release tag must be v$version to match the application version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Verify app-managed runtime and rendering
+        shell: bash
+        env:
+          PAPERLENS_TEST_RUNTIME: '1'
+          PAPERLENS_TEST_RENDER: '1'
+        run: go test -timeout 15m -run TestManagedRuntimeLive -v .
+      - name: Install NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (!(Test-Path "$nsis\makensis.exe")) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (!(Test-Path "$nsis\makensis.exe")) { throw 'NSIS installation is missing' }
+          $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Package macOS disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sh scripts/build-macos.sh
+          codesign --verify --deep --strict build/bin/PaperLens.app
+          mkdir -p build/dmg dist
+          ditto --noextattr --norsrc build/bin/PaperLens.app build/dmg/PaperLens.app
+          ln -s /Applications build/dmg/Applications
+          hdiutil create -volname PaperLens -srcfolder build/dmg -ov -format UDZO "dist/PaperLens-$VERSION-macOS-arm64.dmg"
+          hdiutil verify "dist/PaperLens-$VERSION-macOS-arm64.dmg"
+      - name: Package Windows installer
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          command -v makensis
+          sh scripts/build-windows.sh
+          test -s "build/windows/PaperLens-Setup-$VERSION.exe"
+          mkdir -p dist
+          cp "build/windows/PaperLens-Setup-$VERSION.exe" "dist/PaperLens-$VERSION-Windows-x64-Setup.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  upload:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-package-*
+          merge-multiple: true
+          path: dist
+      - name: Generate checksums
+        working-directory: dist
+        run: sha256sum *.dmg *.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload release assets
+        if: github.event_name == 'release' || inputs.draft_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.draft_tag }}
+        shell: bash
+        run: |
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo 'Use a simple temporary draft tag'; exit 1; }
+            [[ $(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft) == true ]] || { echo 'Manual test uploads require a draft release'; exit 1; }
+            [[ $(gh release view "$RELEASE_TAG" --json targetCommitish --jq .targetCommitish) == "$GITHUB_SHA" ]] || { echo 'Draft must target the exact workflow commit'; exit 1; }
+            refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG")
+            count=$(jq --arg ref "refs/tags/$RELEASE_TAG" '[.[] | select(.ref == $ref)] | length' <<< "$refs")
+            [[ "$count" == 0 ]] || { echo 'Manual test drafts must use a new tag; existing tags may point to different code'; exit 1; }
+          fi
+          gh release upload "$RELEASE_TAG" dist/* --clobber
