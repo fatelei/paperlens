@@ -3,7 +3,7 @@ Unicode True
 Name "PaperLens"
 Icon "icon.ico"
 UninstallIcon "icon.ico"
-OutFile "../build/windows/PaperLens-Setup-0.5.19.exe"
+OutFile "..\build\windows\PaperLens-Setup-0.5.19.exe"
 InstallDir "$LOCALAPPDATA\PaperLens"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -18,7 +18,7 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 Section "PaperLens" SEC01
  SetOutPath "$INSTDIR"
- File "../build/windows/PaperLens.exe"
+ File "..\build\windows\PaperLens.exe"
  CreateDirectory "$SMPROGRAMS\PaperLens"
  CreateShortcut "$SMPROGRAMS\PaperLens\PaperLens.lnk" "$INSTDIR\PaperLens.exe"
  CreateShortcut "$DESKTOP\PaperLens.lnk" "$INSTDIR\PaperLens.exe"
